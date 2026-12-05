@@ -1,0 +1,41 @@
+name: Verify control-plane OIDC subject
+
+on:
+  push:
+    branches: [proof/ws8-h6-oidc-subject]
+    paths: [.github/workflows/control-plane-oidc-subject.yml]
+
+permissions: {}
+
+jobs:
+  subject:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - name: Record only the signed token subject
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          query = urlencode({"audience": "api://AzureADTokenExchange"})
+          headers = {"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}
+          try:
+              with urlopen(Request(url + "&" + query, headers=headers), timeout=15) as response:
+                  token = json.load(response)["value"]
+              payload = token.split(".")[1]
+              decoded = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+              subject = json.loads(decoded)["sub"]
+              if not re.fullmatch(r"repo:[A-Za-z0-9_@./:-]+", subject):
+                  raise ValueError
+          except Exception:
+              raise SystemExit("Could not read a valid repository subject") from None
+          print("sub=" + subject)
+          PY
